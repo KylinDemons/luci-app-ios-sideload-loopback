@@ -1,0 +1,113 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-ios-sideload-loopback 0.1.1\n"
+"PO-Revision-Date: 2026-12-19 00:00+0000\n"
+"Last-Translator: KylinDemons <KylinDemons@foxmail.com>\n"
+"Language-Team: Simplified Chinese\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "iOS Sideload Loopback"
+msgstr "iOS 侧载回环"
+
+msgid "Return traffic sent to 10.7.0.1 to the iPhone or iPad that sent it."
+msgstr "将发往 10.7.0.1 的流量送回发起连接的 iPhone 或 iPad。"
+
+msgid "Enable loopback"
+msgstr "启用回环"
+
+msgid "Trusted LAN"
+msgstr "可信 LAN"
+
+msgid "Access mode"
+msgstr "访问模式"
+
+msgid "Blacklist"
+msgstr "黑名单"
+
+msgid "Whitelist"
+msgstr "白名单"
+
+msgid "Blacklisted IPv4 addresses"
+msgstr "黑名单 IPv4 地址"
+
+msgid "Whitelisted IPv4 addresses"
+msgstr "白名单 IPv4 地址"
+
+msgid "Devices on the selected LAN can use loopback unless their IP address is listed here."
+msgstr "所选 LAN 中未列入黑名单的设备都能使用回环。"
+
+msgid "Only listed devices can use loopback. An empty whitelist allows no devices."
+msgstr "仅名单内的设备能使用回环。白名单为空时，所有设备都无法使用回环。"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Loopback rules loaded"
+msgstr "回环规则已加载"
+
+msgid "Firewall rules do not match the saved settings. Apply the settings again."
+msgstr "防火墙规则与已保存的设置不一致，请重新应用设置。"
+
+msgid "Loopback disabled"
+msgstr "回环已关闭"
+
+msgid "Device IPv4 address"
+msgstr "设备 IPv4 地址"
+
+msgid "Reflected packets"
+msgstr "回送包数"
+
+msgid "Excluded packets"
+msgstr "排除包数"
+
+msgid "Status could not be read."
+msgstr "无法读取状态。"
+
+msgid "Save & Apply"
+msgstr "保存并应用"
+
+msgid "The submitted settings are invalid."
+msgstr "提交的设置无效。"
+
+msgid "Select a network in the LAN firewall zone."
+msgstr "请选择 LAN 防火墙区域中的网络。"
+
+msgid "The selected network has no active IPv4 interface."
+msgstr "所选网络没有活动的 IPv4 接口。"
+
+msgid "Invalid device IPv4 address: %s"
+msgstr "无效的设备 IPv4 地址：%s"
+
+msgid "The address %s must belong to a device on the selected LAN."
+msgstr "地址 %s 必须属于所选 LAN 上的设备。"
+
+msgid "The selected LAN already includes 10.7.0.1. Select a different LAN."
+msgstr "所选 LAN 已包含 10.7.0.1，请选择其他 LAN。"
+
+msgid "Another change is being applied. Try again in a moment."
+msgstr "正在应用另一项更改，请稍后重试。"
+
+msgid "Could not write the firewall rules."
+msgstr "无法写入防火墙规则。"
+
+msgid "Firewall validation failed. The previous rules are still active."
+msgstr "防火墙校验失败，原规则仍在生效。"
+
+msgid "Could not load the firewall rules. The previous rules were restored."
+msgstr "无法加载防火墙规则，已恢复原规则。"
+
+msgid "Could not restore the previous firewall rules."
+msgstr "无法恢复原来的防火墙规则。"
+
+msgid "Could not save the loopback settings."
+msgstr "无法保存回环设置。"
+
+msgid "Could not apply the loopback settings."
+msgstr "无法应用回环设置。"
+
+msgid "Manage iOS sideload loopback"
+msgstr "管理 iOS 侧载回环"

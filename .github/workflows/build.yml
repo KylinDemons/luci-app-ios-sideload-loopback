@@ -1,0 +1,39 @@
+name: Build packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.format }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - format: ipk
+            sdk: x86_64-24.10.6
+          - format: apk
+            sdk: x86_64-25.12.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with the OpenWrt SDK
+        env:
+          SDK_TAG: ${{ matrix.sdk }}
+        run: |
+          sudo install -d -o 1000 -g 1000 dist
+          docker run --rm --platform linux/amd64 \
+            --volume "$PWD:/source:ro" \
+            --volume "$PWD/dist:/artifacts" \
+            --entrypoint bash "ghcr.io/openwrt/sdk:$SDK_TAG" \
+            /source/tools/build-in-sdk.sh /artifacts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: luci-app-ios-sideload-loopback-${{ matrix.format }}
+          path: dist/*.${{ matrix.format }}
+          if-no-files-found: error

@@ -1,0 +1,352 @@
+'use strict';
+
+import { popen, readfile, rename, stat, stdin, unlink, writefile } from 'fs';
+import { connect } from 'ubus';
+import { cursor } from 'uci';
+
+const config = 'ios_sideload_loopback';
+const section = 'settings';
+const target = '10.7.0.1';
+const chain = 'ios_sideload_loopback';
+const clients = 'ios_sideload_loopback_clients';
+const guard = 'ios_sideload_loopback_forward';
+const include_file = '/etc/nftables.d/95-ios-sideload-loopback.nft';
+const uci = cursor();
+
+function command_output(command) {
+	let pipe = popen(command + ' 2>/dev/null', 'r');
+	if (!pipe)
+		return '';
+
+	let output = pipe.read('all');
+	pipe.close();
+	return output ?? '';
+}
+
+function lan_networks() {
+	let names = [];
+	uci.foreach('firewall', 'zone', function(zone) {
+		if (zone.name != 'lan')
+			return;
+
+		let networks = type(zone.network) == 'array' ? zone.network : split(zone.network ?? '', ' ');
+		for (let name in networks)
+			if (match(name, /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/) && index(names, name) < 0)
+				push(names, name);
+	});
+	return names;
+}
+
+function ipv4_number(address) {
+	if (type(address) != 'string' || !match(address, /^(0|[1-9][0-9]{0,2})(\.(0|[1-9][0-9]{0,2})){3}$/))
+		return null;
+
+	let number = 0;
+	for (let octet in split(address, '.')) {
+		let value = int(octet);
+		if (value > 255)
+			return null;
+		number = number * 256 + value;
+	}
+	return number;
+}
+
+function ipv4_address(number) {
+	return sprintf('%d.%d.%d.%d', number >> 24, (number >> 16) & 255, (number >> 8) & 255, number & 255);
+}
+
+function valid_mode(mode) {
+	return mode == 'blacklist' || mode == 'whitelist';
+}
+
+function list_option(name) {
+	let value = uci.get(config, section, name);
+	return type(value) == 'array' ? value : (value ? [ value ] : []);
+}
+
+function saved_settings() {
+	let enabled = uci.get(config, section, 'enabled') == '1';
+	let mode = uci.get(config, section, 'mode');
+	let legacy = list_option('devices');
+	return {
+		enabled,
+		network: uci.get(config, section, 'network') ?? 'lan',
+		mode: valid_mode(mode) ? mode : (enabled || length(legacy) ? 'whitelist' : 'blacklist'),
+		blacklist: list_option('blacklist'),
+		whitelist: !valid_mode(mode) && length(legacy) ? legacy : list_option('whitelist')
+	};
+}
+
+function validate(input) {
+	// The 0.1.0 LuCI view and RPC callers used a single allow list.
+	if (input?.mode == null && type(input?.devices) == 'array')
+		input = { ...input, mode: 'whitelist', blacklist: list_option('blacklist'), whitelist: input.devices };
+
+	if (type(input?.enabled) != 'bool' || type(input.network) != 'string' || !valid_mode(input.mode))
+		return { error: 'invalid_settings' };
+
+	if (!match(input.network, /^[a-zA-Z0-9_][a-zA-Z0-9_-]*$/))
+		return { error: 'invalid_network' };
+
+	let settings = { enabled: input.enabled, network: input.network, mode: input.mode };
+	for (let mode in [ 'blacklist', 'whitelist' ]) {
+		if (type(input[mode]) != 'array')
+			return { error: 'invalid_settings' };
+		let addresses = {};
+		for (let address in input[mode]) {
+			let number = ipv4_number(address);
+			if (number == null || (number >> 24) == 0 || (number >> 24) == 127 || (number >> 24) >= 224 || address == target)
+				return { error: 'invalid_address', address };
+			addresses[address] = true;
+		}
+		settings[mode] = keys(addresses);
+	}
+
+	if (!settings.enabled)
+		return settings;
+	if (index(lan_networks(), settings.network) < 0 ||
+	    trim(command_output('/sbin/fw4 -q network ' + settings.network)) != 'lan')
+		return { error: 'invalid_network' };
+
+	let bus = connect();
+	let iface = bus?.call('network.interface.' + settings.network, 'status');
+	bus?.disconnect();
+	let device = iface?.l3_device;
+	let prefixes = iface?.['ipv4-address'];
+	if (!iface?.up || !device || !match(device, /^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$/) || !length(prefixes))
+		return { error: 'network_unavailable' };
+
+	let ranges = [];
+	let reserved = {};
+	let target_number = ipv4_number(target);
+	for (let prefix in prefixes) {
+		let local = ipv4_number(prefix.address);
+		let mask = prefix.mask;
+		if (local == null || type(mask) != 'int' || mask < 0 || mask > 32)
+			continue;
+
+		let size = 1 << (32 - mask);
+		let first = local - local % size;
+		let last = first + size - 1;
+		if (target_number >= first && target_number <= last)
+			return { error: 'target_conflict' };
+		push(ranges, { first, last, cidr: ipv4_address(first) + '/' + mask });
+		reserved[prefix.address] = true;
+		if (mask < 31) {
+			reserved[ipv4_address(first)] = true;
+			reserved[ipv4_address(last)] = true;
+		}
+	}
+	if (!length(ranges))
+		return { error: 'network_unavailable' };
+
+	for (let address in settings[settings.mode]) {
+		let number = ipv4_number(address);
+		if (address in reserved || !length(filter(ranges, range => number >= range.first && number <= range.last)))
+			return { error: 'outside_lan', address };
+	}
+	return { ...settings, device, ranges, reserved: keys(reserved) };
+}
+
+function render_rules(settings) {
+	let lines = [
+		'# Generated by luci-app-ios-sideload-loopback.',
+		sprintf('chain %s {', clients)
+	];
+
+	// Read the sender address before overwriting it. Both TCP directions
+	// go through this chain without changing the original transport ports.
+	let reflect = 'counter ip daddr set ip saddr ip saddr set ' + target + ' notrack return';
+	if (settings.mode == 'blacklist') {
+		push(lines, '	ip saddr { 0.0.0.0/8, 127.0.0.0/8, 224.0.0.0/3 } return',
+			sprintf('	ip saddr { %s } return', join(', ', settings.reserved)));
+		for (let address in settings.blacklist)
+			push(lines, sprintf('	ip saddr %s counter return comment "%s"', address, address));
+		for (let range in settings.ranges)
+			push(lines, sprintf('	ip saddr %s %s comment "reflected"', range.cidr, reflect));
+	}
+	else {
+		for (let address in settings.whitelist)
+			push(lines, sprintf('	ip saddr %s %s comment "%s"', address, reflect, address));
+	}
+
+	push(lines, '}',
+		sprintf('chain %s {', chain),
+		'	type filter hook prerouting priority -301; policy accept;',
+		sprintf('	iifname "%s" ip daddr %s jump %s comment "%s"', settings.device, target, clients, settings.mode),
+		'}', sprintf('chain %s {', guard),
+		'	type filter hook forward priority -1; policy accept;');
+	for (let range in settings.ranges)
+		push(lines, sprintf('	iifname "%s" oifname != "%s" ip saddr %s ip daddr %s ct state untracked drop',
+			settings.device, settings.device, target, range.cidr));
+	push(lines, '}', '');
+	return join('\n', lines);
+}
+
+function read_chain(name) {
+	let output = command_output('nft -j list chain inet fw4 ' + name);
+	if (!length(output))
+		return [];
+	try {
+		return filter(json(output).nftables, item => item.rule);
+	}
+	catch (err) {
+		return [];
+	}
+}
+
+function running_rules() {
+	let prerouting = read_chain(chain);
+	let access_rules = read_chain(clients);
+	let forwarding_guard = read_chain(guard);
+	let marker = prerouting[0]?.rule?.comment;
+	let legacy = ipv4_number(marker) != null;
+	let mode = valid_mode(marker) ? marker : (legacy ? 'whitelist' : null);
+	let rules = legacy ? prerouting : access_rules;
+	let packets = {};
+	let reflected = 0;
+	for (let item in rules) {
+		let rule = item.rule;
+		for (let expr in rule.expr) {
+			if (!expr.counter)
+				continue;
+			if (ipv4_number(rule.comment) != null)
+				packets[rule.comment] = expr.counter.packets;
+			if (mode == 'whitelist' || rule.comment == 'reflected')
+				reflected += expr.counter.packets;
+		}
+	}
+	return {
+		mode,
+		loaded: mode != null && !!length(forwarding_guard),
+		present: !!(length(prerouting) || length(access_rules) || length(forwarding_guard)),
+		packets,
+		reflected
+	};
+}
+
+function rules_match(settings, active) {
+	if (!settings?.enabled)
+		return !active.present;
+
+	let addresses = settings[settings.mode];
+	return active.loaded && active.mode == settings.mode && length(keys(active.packets)) == length(addresses) &&
+		!length(filter(addresses, address => !(address in active.packets)));
+}
+
+function status() {
+	let settings = saved_settings();
+	let active = running_rules();
+	return {
+		...settings,
+		devices: settings.whitelist,
+		networks: lan_networks(),
+		loaded: settings.enabled && rules_match(settings, active),
+		present: active.present,
+		packets: active.packets,
+		reflected: active.reflected
+	};
+}
+
+function replace_include(content) {
+	if (content == null)
+		return !stat(include_file) || unlink(include_file);
+
+	let temporary = include_file + '.tmp';
+	if (writefile(temporary, content) == length(content) && rename(temporary, include_file))
+		return true;
+
+	unlink(temporary);
+	return false;
+}
+
+function clear_empty_chains() {
+	// fw4's table flush empties base chains, but may leave their hooks registered.
+	for (let name in [ chain, clients, guard ])
+		system('nft delete chain inet fw4 ' + name + ' >/dev/null 2>&1');
+}
+
+function update_rules(content, settings, previous) {
+	if (content != previous || !rules_match(settings, running_rules())) {
+		if (!replace_include(content))
+			return 'write_failed';
+		if (system('/sbin/fw4 -q check') != 0)
+			return replace_include(previous) ? 'check_failed' : 'restore_failed';
+		if (system('/sbin/fw4 -q reload >/dev/null 2>&1') != 0 || !rules_match(settings, running_rules())) {
+			if (!replace_include(previous) || system('/sbin/fw4 -q reload >/dev/null 2>&1') != 0)
+				return 'restore_failed';
+			if (previous == null && !running_rules().present)
+				clear_empty_chains();
+			return 'reload_failed';
+		}
+	}
+
+	if (content == null)
+		clear_empty_chains();
+	return null;
+}
+
+function save_settings(settings) {
+	if (!uci.set(config, section, 'enabled', settings.enabled ? '1' : '0') ||
+	    !uci.set(config, section, 'network', settings.network) ||
+	    !uci.set(config, section, 'mode', settings.mode))
+		return false;
+	for (let mode in [ 'blacklist', 'whitelist' ]) {
+		if (length(settings[mode])) {
+			if (!uci.set(config, section, mode, settings[mode]))
+				return false;
+		}
+		else if (uci.get(config, section, mode) != null && !uci.delete(config, section, mode)) {
+			return false;
+		}
+	}
+	if (uci.get(config, section, 'devices') != null && !uci.delete(config, section, 'devices'))
+		return false;
+	return uci.commit(config);
+}
+
+function apply(input) {
+	let settings = validate(input);
+	if (settings.error)
+		return settings;
+
+	let previous = readfile(include_file);
+	let content = settings.enabled ? render_rules(settings) : null;
+	let error = update_rules(content, settings, previous);
+	if (error)
+		return { error };
+
+	if (!save_settings(settings)) {
+		if (content != previous &&
+		    (!replace_include(previous) || system('/sbin/fw4 -q reload >/dev/null 2>&1') != 0))
+			return { error: 'restore_failed' };
+		return { error: 'save_failed' };
+	}
+	return status();
+}
+
+if (ARGV[0] == 'remove') {
+	let error = update_rules(null, null, readfile(include_file));
+	if (error)
+		warn('ios-sideload-loopback: ' + error + '\n');
+	exit(error ? 1 : 0);
+}
+if (ARGV[0] == 'list') {
+	print({ status: {}, apply: { enabled: true, network: '', mode: '', blacklist: [], whitelist: [], devices: [] } });
+}
+else if (ARGV[0] == 'call' && ARGV[1] == 'status') {
+	print(status());
+}
+else if (ARGV[0] == 'call' && ARGV[1] == 'apply') {
+	let input;
+	try {
+		input = json(stdin.read('all'));
+	}
+	catch (err) {
+		input = null;
+	}
+	print(apply(input));
+}
+else {
+	exit(1);
+}

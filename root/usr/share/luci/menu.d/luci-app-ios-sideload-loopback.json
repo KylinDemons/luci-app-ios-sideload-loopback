@@ -1,0 +1,13 @@
+{
+	"admin/network/ios-sideload-loopback": {
+		"title": "iOS Sideload Loopback",
+		"order": 95,
+		"action": {
+			"type": "view",
+			"path": "ios-sideload-loopback/settings"
+		},
+		"depends": {
+			"acl": [ "luci-app-ios-sideload-loopback" ]
+		}
+	}
+}

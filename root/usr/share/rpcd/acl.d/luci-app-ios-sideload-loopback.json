@@ -1,0 +1,15 @@
+{
+	"luci-app-ios-sideload-loopback": {
+		"description": "Manage iOS sideload loopback",
+		"read": {
+			"ubus": {
+				"ios-sideload-loopback": [ "status" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"ios-sideload-loopback": [ "apply" ]
+			}
+		}
+	}
+}
