@@ -20,7 +20,7 @@ mkdir -p "$package_directory"
 cp -R /source/Makefile /source/htdocs /source/root /source/po "$package_directory/"
 printf '\nCONFIG_PACKAGE_%s=m\n' "$package" >> .config
 make defconfig
-make -j2 "package/$package/compile" V=s
+make -j1 "package/$package/compile" V=s
 
 mapfile -t packages < <(find bin -type f \( -name "$package"_*.ipk -o -name "$package"-*.apk \))
 if [ "${#packages[@]}" -ne 1 ]; then

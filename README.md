@@ -28,7 +28,7 @@
 ### 配置路由器与 SideStore
 
 1. 将 iPhone 或 iPad 接入以这台 OpenWrt 为 IPv4 网关的 Wi-Fi，记下设备当前的局域网 IPv4 地址，例如 `192.168.8.100`。
-2. 在目标 OpenWrt 上安装本插件。在 LuCI 打开 **网络 → iOS 侧载回环**，选择设备所在的**可信 LAN**。新安装时回环默认关闭，记得设置完开启并应用配置。
+2. 在目标 OpenWrt 上安装本插件。在 LuCI 打开 **服务 → iOS 侧载回环**，选择设备所在的**可信 LAN**。新安装时回环默认关闭，记得设置完开启并应用配置。
 3. 选择**访问模式**。如果只给一台设备使用，可选择**白名单**并填写第一步查到的 IPv4 地址。黑名单模式无需额外操作。勾选**启用回环**，点击**保存并应用**，确认状态显示**回环规则已加载**。
 4. 在 iPhone 或 iPad 上，断开并关闭 LocalDevVPN 之类的回环工具，打开 SideStore 的 **Settings → Connection Config**。关闭 **Use Local VPN**，在 **Remote Endpoint** 中将 **Device IP** 填为 `10.7.0.1`，然后点击 **Confirm**。如果界面提供 **RemotePair Port**，可先留空，由 SideStore 自动选择端口。
 5. 在 SideStore 的 **My Apps** 里刷新一个已有的 App。回到 LuCI 查看**回送包数**是否增加，再在 SideStore 确认 App 刷新成功并检查到期时间。 [SideStore 刷新操作说明](https://docs.sidestore.io/docs/installation/install.html)
@@ -96,7 +96,7 @@ Note that the APK packages uploaded by this project are unsigned builds. Before 
 ### Configure OpenWrt and SideStore
 
 1. Connect the iPhone or iPad to a Wi-Fi network that uses the OpenWrt router as its IPv4 gateway and note the device's current LAN IPv4 address, for example `192.168.8.100`.
-2. Install this app on the target OpenWrt router. Open **Network → iOS Sideload Loopback** in LuCI and select the device's network under **Trusted LAN**. Loopback is disabled by default on a fresh install, so remember to enable it and apply the settings after configuration.
+2. Install this app on the target OpenWrt router. Open **Services → iOS Sideload Loopback** in LuCI and select the device's network under **Trusted LAN**. Loopback is disabled by default on a fresh install, so remember to enable it and apply the settings after configuration.
 3. Choose an **Access mode**. For a single device, select **Whitelist** and enter the IPv4 address from step 1. No extra setup is needed for Blacklist mode. Turn on **Enable loopback** and click **Save & Apply**. Verify that the status reads **Loopback rules loaded**.
 4. On the iPhone or iPad, disconnect and turn off loopback tools such as LocalDevVPN, then open **Settings → Connection Config** in SideStore. Turn off **Use Local VPN**, set **Device IP** to `10.7.0.1` under **Remote Endpoint**, and tap **Confirm**. If **RemotePair Port** is available, you can leave it blank to let SideStore choose the port.
 5. Refresh an existing app under **My Apps** in SideStore. Check that **Reflected packets** increases in LuCI, then confirm the refresh succeeded and check the app's expiration in SideStore. [SideStore refresh instructions](https://docs.sidestore.io/docs/installation/install.html)

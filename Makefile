@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-ios-sideload-loopback
-PKG_VERSION:=0.1.1
+PKG_VERSION:=0.1.2
 PKG_RELEASE:=1
 PKG_MAINTAINER:=KylinDemons <KylinDemons@foxmail.com>
 PKG_BUILD_DEPENDS:=luci-base/host

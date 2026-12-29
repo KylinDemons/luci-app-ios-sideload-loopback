@@ -1,5 +1,5 @@
 {
-	"admin/network/ios-sideload-loopback": {
+	"admin/services/ios-sideload-loopback": {
 		"title": "iOS Sideload Loopback",
 		"order": 95,
 		"action": {
