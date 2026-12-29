@@ -2,6 +2,10 @@ name: Build packages
 
 on:
   workflow_dispatch:
+    inputs:
+      source_ref:
+        description: Optional source commit or tag to build
+        type: string
   push:
     tags: [ 'v*' ]
 
@@ -25,8 +29,9 @@ jobs:
       - name: Download source
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_REF: ${{ inputs.source_ref || github.sha }}
         run: |
-          gh api "repos/$GITHUB_REPOSITORY/tarball/$GITHUB_SHA" |
+          gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE_REF" |
             tar -xz --strip-components=1
       - name: Build with the OpenWrt SDK
         env:
@@ -34,6 +39,7 @@ jobs:
         run: |
           sudo install -d -o 1000 -g 1000 dist
           docker run --rm --platform linux/amd64 \
+            --env UPSTREAM_URL=https://downloads.openwrt.org \
             --volume "$PWD:/source:ro" \
             --volume "$PWD/dist:/artifacts" \
             --entrypoint bash "ghcr.io/openwrt/sdk:$SDK_TAG" \
